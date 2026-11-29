@@ -7,7 +7,7 @@ change history. Prometheus / OpenMetrics metrics for Talaan: LDAP operations and
 
 ```toml
 [dependencies]
-talaan-metrics = { git = "https://github.com/talaan-dev/talaan-metrics", tag = "v0.1.1" }
+talaan-metrics = { git = "https://github.com/talaan-dev/talaan-metrics", tag = "v0.2.0" }
 ```
 
 License: Apache-2.0

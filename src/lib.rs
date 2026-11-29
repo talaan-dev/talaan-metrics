@@ -19,6 +19,12 @@ pub struct OpOnly {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct Throttle {
+    pub protocol: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct Outcome {
     pub outcome: String,
 }
@@ -34,6 +40,11 @@ pub struct Metrics {
     pub log_head: Gauge,
     pub events: Family<OpOnly, Counter>,
     pub webhooks: Family<Outcome, Counter>,
+    pub throttled: Family<Throttle, Counter>,
+    pub replication_applied: Gauge,
+    pub replication_lag: Gauge,
+    pub replication_last_success: Gauge,
+    pub replication_errors: Counter,
 }
 
 fn buckets() -> Histogram {
@@ -53,6 +64,11 @@ impl Metrics {
             log_head: Gauge::default(),
             events: Family::default(),
             webhooks: Family::default(),
+            throttled: Family::default(),
+            replication_applied: Gauge::default(),
+            replication_lag: Gauge::default(),
+            replication_last_success: Gauge::default(),
+            replication_errors: Counter::default(),
             registry: Registry::default(),
         };
         registry.register(
@@ -90,6 +106,31 @@ impl Metrics {
             "Webhook deliveries by outcome",
             m.webhooks.clone(),
         );
+        registry.register(
+            "throttled",
+            "Requests refused to protect the server, by protocol and reason",
+            m.throttled.clone(),
+        );
+        registry.register(
+            "replication_applied_sequence",
+            "Last primary log position applied by this replica",
+            m.replication_applied.clone(),
+        );
+        registry.register(
+            "replication_lag_events",
+            "Events this replica is behind the primary",
+            m.replication_lag.clone(),
+        );
+        registry.register(
+            "replication_last_success_timestamp_seconds",
+            "Unix time of the last successful poll of the primary",
+            m.replication_last_success.clone(),
+        );
+        registry.register(
+            "replication_errors",
+            "Failed polls of the primary",
+            m.replication_errors.clone(),
+        );
         Self { registry, ..m }
     }
 
@@ -122,7 +163,7 @@ impl EventSink for Metrics {
             EventKind::Deleted => {
                 self.entries.dec();
             }
-            EventKind::Modified => {}
+            EventKind::Modified | EventKind::Renamed => {}
         }
     }
 }
@@ -142,6 +183,31 @@ impl Observer for Metrics {
 
     fn ldap_connection(&self, delta: i64) {
         self.ldap_connections.inc_by(delta);
+    }
+
+    fn throttled(&self, protocol: &str, reason: &str) {
+        self.throttled
+            .get_or_create(&Throttle {
+                protocol: protocol.into(),
+                reason: reason.into(),
+            })
+            .inc();
+    }
+
+    fn replication(&self, applied_seq: u64, lag: Option<u64>, ok: bool) {
+        self.replication_applied.set(applied_seq as i64);
+        if let Some(l) = lag {
+            self.replication_lag.set(l as i64);
+        }
+        if ok {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            self.replication_last_success.set(now as i64);
+        } else {
+            self.replication_errors.inc();
+        }
     }
 
     fn webhook(&self, outcome: &str) {
