@@ -1,14 +1,14 @@
 [package]
 name = "talaan-metrics"
 description = "Prometheus / OpenMetrics exposition for Talaan"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.90"
 license = "Apache-2.0"
 repository = "https://github.com/talaan-dev/talaan-metrics"
 readme = "README.md"
 keywords = ["ldap", "directory", "talaan"]
 
 [dependencies]
-talaan-core = { version = "0.2.0", git = "https://github.com/talaan-dev/talaan-core", tag = "v0.2.0" }
+talaan-core = { version = "0.3.0", git = "https://github.com/talaan-dev/talaan-core", tag = "v0.2.0" }
 prometheus-client = "0.26.0"
