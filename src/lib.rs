@@ -54,6 +54,8 @@ pub struct Metrics {
     pub password_check_waits: Counter,
     pub password_check_timeouts: Counter,
     pub password_check_rejected: Counter,
+    /// One scrape at a time copies the gate's totals in (two at once would both add the gap).
+    gate_read: std::sync::Mutex<()>,
 }
 
 fn buckets() -> Histogram {
@@ -84,6 +86,7 @@ impl Metrics {
             password_check_waits: Counter::default(),
             password_check_timeouts: Counter::default(),
             password_check_rejected: Counter::default(),
+            gate_read: std::sync::Mutex::new(()),
             registry: Registry::default(),
         };
         registry.register(
@@ -191,11 +194,13 @@ impl Metrics {
 impl Metrics {
     /// The password-check gate keeps its own counters (talaan-core); copy them in at each scrape.
     fn read_gate(&self) {
+        let _one = self.gate_read.lock().unwrap_or_else(|e| e.into_inner());
         let g = talaan_core::domain::password::gate_stats();
         let gauge = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
         self.password_checks_in_flight.set(gauge(g.in_flight));
         self.password_checks_max.set(gauge(g.max));
-        // Only this method moves these counters, so they follow the gate's totals exactly.
+        // Only this method moves these counters (one call at a time), so they follow the gate's
+        // totals exactly.
         for (c, total) in [
             (&self.password_check_waits, g.waited),
             (&self.password_check_timeouts, g.timed_out),
