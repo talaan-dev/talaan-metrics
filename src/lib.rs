@@ -40,6 +40,8 @@ pub struct Metrics {
     pub log_head: Gauge,
     pub events: Family<OpOnly, Counter>,
     pub webhooks: Family<Outcome, Counter>,
+    /// Writes a cluster follower forwarded to the leader, by outcome.
+    pub forwarded_writes: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
     pub replication_applied: Gauge,
     pub replication_lag: Gauge,
@@ -64,6 +66,7 @@ impl Metrics {
             log_head: Gauge::default(),
             events: Family::default(),
             webhooks: Family::default(),
+            forwarded_writes: Family::default(),
             throttled: Family::default(),
             replication_applied: Gauge::default(),
             replication_lag: Gauge::default(),
@@ -105,6 +108,11 @@ impl Metrics {
             "webhook_deliveries",
             "Webhook deliveries by outcome",
             m.webhooks.clone(),
+        );
+        registry.register(
+            "forwarded_writes",
+            "Writes a cluster follower forwarded to the leader, by outcome (ok, stale, refused, unavailable)",
+            m.forwarded_writes.clone(),
         );
         registry.register(
             "throttled",
@@ -210,11 +218,41 @@ impl Observer for Metrics {
         }
     }
 
+    fn forwarded_write(&self, outcome: &str) {
+        self.forwarded_writes
+            .get_or_create(&Outcome {
+                outcome: outcome.into(),
+            })
+            .inc();
+    }
+
     fn webhook(&self, outcome: &str) {
         self.webhooks
             .get_or_create(&Outcome {
                 outcome: outcome.into(),
             })
             .inc();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwarded_writes_are_counted_by_outcome() {
+        let m = Metrics::default();
+        m.forwarded_write("ok");
+        m.forwarded_write("ok");
+        m.forwarded_write("stale");
+        let text = m.encode();
+        assert!(
+            text.contains(r#"talaan_forwarded_writes_total{outcome="ok"} 2"#),
+            "{text}"
+        );
+        assert!(
+            text.contains(r#"talaan_forwarded_writes_total{outcome="stale"} 1"#),
+            "{text}"
+        );
     }
 }
