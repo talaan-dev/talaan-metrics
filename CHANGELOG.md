@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] (0.4.2)
+## [0.4.2] - 2026-12-01
 
 ### Added
 - The password-check gate (talaan-core 0.4.4), read at each scrape: `talaan_password_checks_in_flight`,

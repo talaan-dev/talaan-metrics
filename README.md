@@ -11,7 +11,7 @@ Docs: https://talaan-dev.github.io/docs/
 
 ```toml
 [dependencies]
-talaan-metrics = "0.4"
+talaan-metrics = "0.4.2"
 ```
 
 License: Apache-2.0
