@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
   `talaan_password_checks_max`, `talaan_password_check_waits_total`, `talaan_password_check_timeouts_total` and
   `talaan_password_check_rejected_total`. Refusals also count in `talaan_throttled_total{reason="hash_busy"}`.
 
+### Changed
+- talaan-core 0.4.4 from crates.io (was a git tag), like the server.
+
 ## [0.4.1] - 2026-11-30
 
 ### Added

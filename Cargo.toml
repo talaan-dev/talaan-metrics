@@ -10,5 +10,5 @@ readme = "README.md"
 keywords = ["ldap", "directory", "talaan"]
 
 [dependencies]
-talaan-core = { version = "0.4.3", git = "https://github.com/talaan-dev/talaan-core", tag = "v0.4.3" }
+talaan-core = "0.4.4"
 prometheus-client = "0.26.0"
