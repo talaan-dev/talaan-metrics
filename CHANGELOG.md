@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-11-30
+
+### Added
+- `talaan_forwarded_writes_total{outcome}`: writes a cluster follower forwarded to the leader. Outcomes: `ok`;
+  `stale` (committed, but the follower had not caught up within 2 s, so a read there right after may not show it);
+  `refused` (the leader said no); `unavailable` (no leader, or no answer). Needs talaan-core 0.4.3.
+- A first unit test.
+
 ## [0.4.0] - 2026-11-30
 
 ### Changed
