@@ -47,6 +47,15 @@ pub struct Metrics {
     pub replication_lag: Gauge,
     pub replication_last_success: Gauge,
     pub replication_errors: Counter,
+    /// Password checks (Argon2id) running now, and the most that may run at once.
+    pub password_checks_in_flight: Gauge,
+    pub password_checks_max: Gauge,
+    /// Checks that waited for a slot, gave up waiting ("busy"), or found the queue full.
+    pub password_check_waits: Counter,
+    pub password_check_timeouts: Counter,
+    pub password_check_rejected: Counter,
+    /// One scrape at a time copies the gate's totals in (two at once would both add the gap).
+    gate_read: std::sync::Mutex<()>,
 }
 
 fn buckets() -> Histogram {
@@ -72,6 +81,12 @@ impl Metrics {
             replication_lag: Gauge::default(),
             replication_last_success: Gauge::default(),
             replication_errors: Counter::default(),
+            password_checks_in_flight: Gauge::default(),
+            password_checks_max: Gauge::default(),
+            password_check_waits: Counter::default(),
+            password_check_timeouts: Counter::default(),
+            password_check_rejected: Counter::default(),
+            gate_read: std::sync::Mutex::new(()),
             registry: Registry::default(),
         };
         registry.register(
@@ -120,6 +135,31 @@ impl Metrics {
             m.throttled.clone(),
         );
         registry.register(
+            "password_checks_in_flight",
+            "Password checks (Argon2id, 19 MiB each) running now",
+            m.password_checks_in_flight.clone(),
+        );
+        registry.register(
+            "password_checks_max",
+            "Password checks that may run at once (limits.max_concurrent_hashes)",
+            m.password_checks_max.clone(),
+        );
+        registry.register(
+            "password_check_waits",
+            "Password checks that waited for a free slot",
+            m.password_check_waits.clone(),
+        );
+        registry.register(
+            "password_check_timeouts",
+            "Password checks refused as busy after waiting (LDAP 51, HTTP 429)",
+            m.password_check_timeouts.clone(),
+        );
+        registry.register(
+            "password_check_rejected",
+            "Password checks refused as busy at once, with the queue full",
+            m.password_check_rejected.clone(),
+        );
+        registry.register(
             "replication_applied_sequence",
             "Last primary log position applied by this replica",
             m.replication_applied.clone(),
@@ -143,10 +183,31 @@ impl Metrics {
     }
 
     pub fn encode(&self) -> String {
+        self.read_gate();
         let mut out = String::new();
         prometheus_client::encoding::text::encode(&mut out, &self.registry)
             .expect("writing to a String");
         out
+    }
+}
+
+impl Metrics {
+    /// The password-check gate keeps its own counters (talaan-core); copy them in at each scrape.
+    fn read_gate(&self) {
+        let _one = self.gate_read.lock().unwrap_or_else(|e| e.into_inner());
+        let g = talaan_core::domain::password::gate_stats();
+        let gauge = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
+        self.password_checks_in_flight.set(gauge(g.in_flight));
+        self.password_checks_max.set(gauge(g.max));
+        // Only this method moves these counters (one call at a time), so they follow the gate's
+        // totals exactly.
+        for (c, total) in [
+            (&self.password_check_waits, g.waited),
+            (&self.password_check_timeouts, g.timed_out),
+            (&self.password_check_rejected, g.rejected),
+        ] {
+            c.inc_by(total.saturating_sub(c.get()));
+        }
     }
 }
 
@@ -238,6 +299,34 @@ impl Observer for Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_password_check_gate_is_exported() {
+        let m = Metrics::default();
+        let text = m.encode();
+        for name in [
+            "talaan_password_checks_in_flight 0",
+            "talaan_password_checks_max ",
+            "talaan_password_check_waits_total",
+            "talaan_password_check_timeouts_total",
+            "talaan_password_check_rejected_total",
+        ] {
+            assert!(text.contains(name), "{name} missing in:\n{text}");
+        }
+        assert!(
+            !text.contains("talaan_password_checks_max 0\n"),
+            "the gate's size is known"
+        );
+        // Encoding twice doesn't double-count.
+        let again = m.encode();
+        let line = |t: &str| {
+            t.lines()
+                .find(|l| l.starts_with("talaan_password_check_waits_total"))
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(line(&text), line(&again));
+    }
 
     #[test]
     fn forwarded_writes_are_counted_by_outcome() {
