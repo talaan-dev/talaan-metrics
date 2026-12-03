@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-04
+
 ### Added
 - `talaan_logins_total{protocol, result, transport}`: every login with a password, counted once (talaan-core 0.4.12
   `Observer::login_via`), so failed logins over HTTP are visible too, not only LDAP binds. `protocol`: `ldap`,
