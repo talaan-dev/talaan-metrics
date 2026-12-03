@@ -16,7 +16,11 @@ All notable changes to this project are documented here. The format follows
   full; tried again next time), `changed_meanwhile` or `failed`.
 
 ### Changed
-- talaan-core 0.4.10.
+- `talaan_logins_total` gains `transport` (talaan-core 0.4.12 `Observer::login_via`): `plain`, `starttls`, `ldaps`
+  or `tls` (a fixed set).
+  `sum(increase(talaan_logins_total{protocol="ldap",transport="plain",result="success"}[1h]))` shows the clients
+  still binding in clear text, the evidence before you set `require_tls_for_bind`.
+- talaan-core 0.4.12.
 
 ## [0.4.2] - 2026-12-01
 
