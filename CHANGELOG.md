@@ -8,9 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - `talaan_password_checks_skipped_total{reason}`: logins whose stored hash was never checked (talaan-core 0.4.14
-  `Observer::password_check_skipped`). `reason`: `over_budget`, a hash needing more memory than the password checks
-  are budgeted for; such logins fail like a wrong password, and the server log names the account. Any increase means
-  a user can't log in: the Helm chart's `TalaanPasswordChecksSkipped` alert fires on it.
+  `Observer::password_check_skipped`). `reason`: `over_budget`, a hash too costly to check (more memory than the
+  password checks are budgeted for, or over the caps: 1 GiB, t=10, p=16); such logins fail like a wrong password,
+  and the server log names the account. Any increase means a user can't log in: the Helm chart's
+  `TalaanPasswordChecksSkipped` alert fires on it.
 
 ### Changed
 - talaan-core 0.4.14.

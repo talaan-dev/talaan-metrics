@@ -158,7 +158,7 @@ impl Metrics {
         );
         registry.register(
             "password_checks_skipped",
-            "Logins whose stored hash was never checked, by reason (over_budget: more memory than the password checks are budgeted for); they fail like a wrong password",
+            "Logins whose stored hash was never checked, by reason (over_budget: too costly to check, i.e. more memory than the password checks are budgeted for, or over the caps); they fail like a wrong password",
             m.password_checks_skipped.clone(),
         );
         registry.register(
