@@ -28,6 +28,8 @@ pub struct Throttle {
 pub struct Login {
     pub protocol: String,
     pub result: String,
+    /// plain, starttls, ldaps or tls (talaan-core's `Transport`: a fixed set).
+    pub transport: String,
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
@@ -51,7 +53,7 @@ pub struct Metrics {
     /// Hashes made with a weaker Argon2 cost, re-made at login, by outcome.
     pub password_upgrades: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
-    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens) and result.
+    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens), result and transport.
     pub logins: Family<Login, Counter>,
     pub replication_applied: Gauge,
     pub replication_lag: Gauge,
@@ -103,7 +105,7 @@ impl Metrics {
         };
         registry.register(
             "logins",
-            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only) and result (success, invalid_credentials, locked, busy, error)",
+            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only), result (success, invalid_credentials, locked, busy, error) and transport (plain, starttls, ldaps, tls)",
             m.logins.clone(),
         );
         registry.register(
@@ -301,11 +303,12 @@ impl Observer for Metrics {
         }
     }
 
-    fn login(&self, protocol: &str, result: &str) {
+    fn login_via(&self, protocol: &str, transport: &str, result: &str) {
         self.logins
             .get_or_create(&Login {
                 protocol: protocol.into(),
                 result: result.into(),
+                transport: transport.into(),
             })
             .inc();
     }
@@ -340,15 +343,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logins_are_exported_by_protocol_and_result() {
+    fn logins_are_exported_by_protocol_result_and_transport() {
         let m = Metrics::default();
-        m.login("http", "invalid_credentials");
-        m.login("http", "invalid_credentials");
-        m.login("ldap", "success");
+        m.login_via("http", "tls", "invalid_credentials");
+        m.login_via("http", "tls", "invalid_credentials");
+        m.login_via("ldap", "plain", "success");
+        m.login_via("ldap", "ldaps", "success");
         let text = m.encode();
         for line in [
-            r#"talaan_logins_total{protocol="http",result="invalid_credentials"} 2"#,
-            r#"talaan_logins_total{protocol="ldap",result="success"} 1"#,
+            r#"talaan_logins_total{protocol="http",result="invalid_credentials",transport="tls"} 2"#,
+            r#"talaan_logins_total{protocol="ldap",result="success",transport="plain"} 1"#,
+            r#"talaan_logins_total{protocol="ldap",result="success",transport="ldaps"} 1"#,
         ] {
             assert!(text.contains(line), "{line} missing in:\n{text}");
         }
