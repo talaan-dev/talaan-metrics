@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-04
+
 ### Added
 - `talaan_logins_total{protocol, result, transport}`: every login with a password, counted once (talaan-core 0.4.12
   `Observer::login_via`), so failed logins over HTTP are visible too, not only LDAP binds. `protocol`: `ldap`,
@@ -13,9 +15,9 @@ All notable changes to this project are documented here. The format follows
   `locked`, `busy` or `error` (found by Patrick); `transport`: `plain`, `starttls`, `ldaps` or `tls` (a fixed set).
   `sum(increase(talaan_logins_total{protocol="ldap",transport="plain",result="success"}[1h]))` shows the clients
   still binding in clear text, the evidence before you set `require_tls_for_bind`.
-- `talaan_password_upgrades_total{outcome}`: a hash made with a weaker Argon2 cost re-made at the user's next login
-  (talaan-core 0.4.10 `Observer::password_upgrade`). `outcome`: `upgraded`, `busy` (the password-check queue was
-  full; tried again next time), `changed_meanwhile` or `failed`.
+- `talaan_password_upgrades_total{outcome}`: a stored hash re-made at the user's next login (a legacy scheme, or an
+  Argon2 cost other than the configured one) (talaan-core 0.4.10 `Observer::password_upgrade`). `outcome`:
+  `upgraded`, `busy` (the password-check queue was full; tried again next time), `changed_meanwhile` or `failed`.
 
 ### Changed
 - talaan-core 0.4.12.
