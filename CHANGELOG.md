@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-04
+
 ### Added
 - `talaan_password_checks_skipped_total{reason}`: logins whose stored hash was never checked (talaan-core 0.4.14
   `Observer::password_check_skipped`). `reason`: `over_budget`, a hash too costly to check (more memory than the
