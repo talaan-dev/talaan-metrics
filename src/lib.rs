@@ -25,6 +25,12 @@ pub struct Throttle {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct Login {
+    pub protocol: String,
+    pub result: String,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct Outcome {
     pub outcome: String,
 }
@@ -43,6 +49,8 @@ pub struct Metrics {
     /// Writes a cluster follower forwarded to the leader, by outcome.
     pub forwarded_writes: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
+    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens) and result.
+    pub logins: Family<Login, Counter>,
     pub replication_applied: Gauge,
     pub replication_lag: Gauge,
     pub replication_last_success: Gauge,
@@ -77,6 +85,7 @@ impl Metrics {
             webhooks: Family::default(),
             forwarded_writes: Family::default(),
             throttled: Family::default(),
+            logins: Family::default(),
             replication_applied: Gauge::default(),
             replication_lag: Gauge::default(),
             replication_last_success: Gauge::default(),
@@ -89,6 +98,11 @@ impl Metrics {
             gate_read: std::sync::Mutex::new(()),
             registry: Registry::default(),
         };
+        registry.register(
+            "logins",
+            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only) and result (success, invalid_credentials, locked, busy, error)",
+            m.logins.clone(),
+        );
         registry.register(
             "ldap_operations",
             "LDAP operations by type and result code",
@@ -279,6 +293,15 @@ impl Observer for Metrics {
         }
     }
 
+    fn login(&self, protocol: &str, result: &str) {
+        self.logins
+            .get_or_create(&Login {
+                protocol: protocol.into(),
+                result: result.into(),
+            })
+            .inc();
+    }
+
     fn forwarded_write(&self, outcome: &str) {
         self.forwarded_writes
             .get_or_create(&Outcome {
@@ -299,6 +322,21 @@ impl Observer for Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logins_are_exported_by_protocol_and_result() {
+        let m = Metrics::default();
+        m.login("http", "invalid_credentials");
+        m.login("http", "invalid_credentials");
+        m.login("ldap", "success");
+        let text = m.encode();
+        for line in [
+            r#"talaan_logins_total{protocol="http",result="invalid_credentials"} 2"#,
+            r#"talaan_logins_total{protocol="ldap",result="success"} 1"#,
+        ] {
+            assert!(text.contains(line), "{line} missing in:\n{text}");
+        }
+    }
 
     #[test]
     fn the_password_check_gate_is_exported() {

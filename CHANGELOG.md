@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `talaan_logins_total{protocol, result}`: every login with a password, counted once (talaan-core 0.4.9
+  `Observer::login`), so failed logins over HTTP are visible too, not only LDAP binds. `protocol`: `ldap`, `http`,
+  `password_change` or `http_token` (wrong API tokens only); `result`: `success`, `invalid_credentials`, `locked`,
+  `busy` or `error` (found by Patrick).
+
+### Changed
+- talaan-core 0.4.9.
+
 ## [0.4.2] - 2026-12-01
 
 ### Added
