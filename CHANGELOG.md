@@ -11,9 +11,12 @@ All notable changes to this project are documented here. The format follows
   `Observer::login`), so failed logins over HTTP are visible too, not only LDAP binds. `protocol`: `ldap`, `http`,
   `password_change` or `http_token` (wrong API tokens only); `result`: `success`, `invalid_credentials`, `locked`,
   `busy` or `error` (found by Patrick).
+- `talaan_password_upgrades_total{outcome}`: a hash made with a weaker Argon2 cost re-made at the user's next login
+  (talaan-core 0.4.10 `Observer::password_upgrade`). `outcome`: `upgraded`, `busy` (the password-check queue was
+  full; tried again next time), `changed_meanwhile` or `failed`.
 
 ### Changed
-- talaan-core 0.4.9.
+- talaan-core 0.4.10.
 
 ## [0.4.2] - 2026-12-01
 
