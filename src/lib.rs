@@ -53,7 +53,7 @@ pub struct Metrics {
     /// Hashes made with a weaker Argon2 cost, re-made at login, by outcome.
     pub password_upgrades: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
-    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens) and result.
+    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens), result and transport.
     pub logins: Family<Login, Counter>,
     pub replication_applied: Gauge,
     pub replication_lag: Gauge,
