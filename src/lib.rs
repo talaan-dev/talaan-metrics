@@ -105,7 +105,7 @@ impl Metrics {
         };
         registry.register(
             "logins",
-            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only) result (success, invalid_credentials, locked, busy, error) and transport (plain, starttls, ldaps, tls)",
+            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only), result (success, invalid_credentials, locked, busy, error) and transport (plain, starttls, ldaps, tls)",
             m.logins.clone(),
         );
         registry.register(
