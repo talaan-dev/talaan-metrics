@@ -33,6 +33,11 @@ pub struct Login {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct Reason {
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct Outcome {
     pub outcome: String,
 }
@@ -52,6 +57,8 @@ pub struct Metrics {
     pub forwarded_writes: Family<Outcome, Counter>,
     /// Hashes made with a weaker Argon2 cost, re-made at login, by outcome.
     pub password_upgrades: Family<Outcome, Counter>,
+    /// Logins whose stored hash was never checked, by reason (over_budget).
+    pub password_checks_skipped: Family<Reason, Counter>,
     pub throttled: Family<Throttle, Counter>,
     /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens), result and transport.
     pub logins: Family<Login, Counter>,
@@ -89,6 +96,7 @@ impl Metrics {
             webhooks: Family::default(),
             forwarded_writes: Family::default(),
             password_upgrades: Family::default(),
+            password_checks_skipped: Family::default(),
             throttled: Family::default(),
             logins: Family::default(),
             replication_applied: Gauge::default(),
@@ -147,6 +155,11 @@ impl Metrics {
             "forwarded_writes",
             "Writes a cluster follower forwarded to the leader, by outcome (ok, stale, refused, unavailable)",
             m.forwarded_writes.clone(),
+        );
+        registry.register(
+            "password_checks_skipped",
+            "Logins whose stored hash was never checked, by reason (over_budget: more memory than the password checks are budgeted for); they fail like a wrong password",
+            m.password_checks_skipped.clone(),
         );
         registry.register(
             "password_upgrades",
@@ -321,6 +334,14 @@ impl Observer for Metrics {
             .inc();
     }
 
+    fn password_check_skipped(&self, reason: &str) {
+        self.password_checks_skipped
+            .get_or_create(&Reason {
+                reason: reason.into(),
+            })
+            .inc();
+    }
+
     fn password_upgrade(&self, outcome: &str) {
         self.password_upgrades
             .get_or_create(&Outcome {
@@ -385,6 +406,16 @@ mod tests {
                 .to_string()
         };
         assert_eq!(line(&text), line(&again));
+    }
+
+    #[test]
+    fn skipped_password_checks_are_counted_by_reason() {
+        let m = Metrics::default();
+        m.password_check_skipped("over_budget");
+        m.password_check_skipped("over_budget");
+        let text = m.encode();
+        let line = r#"talaan_password_checks_skipped_total{reason="over_budget"} 2"#;
+        assert!(text.contains(line), "{line} missing in:\n{text}");
     }
 
     #[test]

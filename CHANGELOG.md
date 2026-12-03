@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `talaan_password_checks_skipped_total{reason}`: logins whose stored hash was never checked (talaan-core 0.4.14
+  `Observer::password_check_skipped`). `reason`: `over_budget`, a hash needing more memory than the password checks
+  are budgeted for; such logins fail like a wrong password, and the server log names the account. Worth an alert:
+  any increase means a user can't log in.
+
+### Changed
+- talaan-core 0.4.14.
+- crates.io metadata: homepage and categories; the README's install line says `0.4`, so it can't go stale.
+
 ## [0.4.3] - 2026-12-04
 
 ### Added
