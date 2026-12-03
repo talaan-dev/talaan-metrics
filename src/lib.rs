@@ -49,7 +49,7 @@ pub struct Metrics {
     /// Writes a cluster follower forwarded to the leader, by outcome.
     pub forwarded_writes: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
-    /// Logins with a password, by protocol (ldap, http, password_change) and result.
+    /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens) and result.
     pub logins: Family<Login, Counter>,
     pub replication_applied: Gauge,
     pub replication_lag: Gauge,
@@ -100,7 +100,7 @@ impl Metrics {
         };
         registry.register(
             "logins",
-            "Logins with a password, by protocol (ldap, http, password_change) and result (success, invalid_credentials, locked, busy, error)",
+            "Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens only) and result (success, invalid_credentials, locked, busy, error)",
             m.logins.clone(),
         );
         registry.register(
