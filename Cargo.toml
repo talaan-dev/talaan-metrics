@@ -10,5 +10,5 @@ readme = "README.md"
 keywords = ["ldap", "directory", "talaan"]
 
 [dependencies]
-talaan-core = "0.4.9"
+talaan-core = "0.4.10"
 prometheus-client = "0.26.0"

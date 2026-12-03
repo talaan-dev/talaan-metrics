@@ -48,6 +48,8 @@ pub struct Metrics {
     pub webhooks: Family<Outcome, Counter>,
     /// Writes a cluster follower forwarded to the leader, by outcome.
     pub forwarded_writes: Family<Outcome, Counter>,
+    /// Hashes made with a weaker Argon2 cost, re-made at login, by outcome.
+    pub password_upgrades: Family<Outcome, Counter>,
     pub throttled: Family<Throttle, Counter>,
     /// Logins, by protocol (ldap, http, password_change, http_token: wrong API tokens) and result.
     pub logins: Family<Login, Counter>,
@@ -84,6 +86,7 @@ impl Metrics {
             events: Family::default(),
             webhooks: Family::default(),
             forwarded_writes: Family::default(),
+            password_upgrades: Family::default(),
             throttled: Family::default(),
             logins: Family::default(),
             replication_applied: Gauge::default(),
@@ -142,6 +145,11 @@ impl Metrics {
             "forwarded_writes",
             "Writes a cluster follower forwarded to the leader, by outcome (ok, stale, refused, unavailable)",
             m.forwarded_writes.clone(),
+        );
+        registry.register(
+            "password_upgrades",
+            "Weaker password hashes re-made at login, by outcome (upgraded, busy, changed_meanwhile, failed)",
+            m.password_upgrades.clone(),
         );
         registry.register(
             "throttled",
@@ -310,6 +318,14 @@ impl Observer for Metrics {
             .inc();
     }
 
+    fn password_upgrade(&self, outcome: &str) {
+        self.password_upgrades
+            .get_or_create(&Outcome {
+                outcome: outcome.into(),
+            })
+            .inc();
+    }
+
     fn webhook(&self, outcome: &str) {
         self.webhooks
             .get_or_create(&Outcome {
@@ -364,6 +380,21 @@ mod tests {
                 .to_string()
         };
         assert_eq!(line(&text), line(&again));
+    }
+
+    #[test]
+    fn password_upgrades_are_counted_by_outcome() {
+        let m = Metrics::default();
+        m.password_upgrade("upgraded");
+        m.password_upgrade("upgraded");
+        m.password_upgrade("busy");
+        let text = m.encode();
+        for line in [
+            r#"talaan_password_upgrades_total{outcome="upgraded"} 2"#,
+            r#"talaan_password_upgrades_total{outcome="busy"} 1"#,
+        ] {
+            assert!(text.contains(line), "{line} missing in:\n{text}");
+        }
     }
 
     #[test]
