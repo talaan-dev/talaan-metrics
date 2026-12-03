@@ -8,7 +8,9 @@ license = "Apache-2.0"
 repository = "https://github.com/talaan-dev/talaan-metrics"
 readme = "README.md"
 keywords = ["ldap", "directory", "talaan"]
+homepage = "https://talaan-dev.github.io/"
+categories = ["development-tools::debugging", "network-programming"]
 
 [dependencies]
-talaan-core = "0.4.12"
+talaan-core = "0.4.14"
 prometheus-client = "0.26.0"
