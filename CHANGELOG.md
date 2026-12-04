@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-04
+
 ### Fixed
 - **Counters exist from the start, at 0**, for every label set the server is known to use: `talaan_logins_total`
   (each protocol, result and transport), `talaan_throttled_total`, `talaan_webhook_deliveries_total`,
