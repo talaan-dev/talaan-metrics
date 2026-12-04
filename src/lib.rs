@@ -234,9 +234,16 @@ impl Metrics {
 /// talaan-webhook pass them as strings). Created at 0 on start, so a series exists before its
 /// first event: `rate()` and `increase()` then see that event instead of the series appearing
 /// with it. A value added upstream and missed here only appears on its first event, as before.
-const LOGIN_PROTOCOLS: [&str; 4] = ["ldap", "http", "password_change", "http_token"];
 const LOGIN_RESULTS: [&str; 5] = ["success", "invalid_credentials", "locked", "busy", "error"];
-const LOGIN_TRANSPORTS: [&str; 4] = ["plain", "starttls", "ldaps", "tls"];
+/// Each login protocol with the transports and results it is counted with: only the LDAP
+/// listener tells plain, StartTLS and LDAPS apart; every other path reports `Transport::of`
+/// (plain or tls). A wrong API token is the only `http_token` login counted.
+const LOGINS: [(&str, &[&str], &[&str]); 4] = [
+    ("ldap", &["plain", "starttls", "ldaps"], &LOGIN_RESULTS),
+    ("http", &["plain", "tls"], &LOGIN_RESULTS),
+    ("password_change", &["plain", "tls"], &LOGIN_RESULTS),
+    ("http_token", &["plain", "tls"], &["invalid_credentials"]),
+];
 const THROTTLES: [(&str, &str); 5] = [
     ("any", "rate"),
     ("bind", "ip_locked"),
@@ -265,19 +272,15 @@ const LDAP_OPS: [(&str, &[&str]); 10] = [
 ];
 
 impl Metrics {
-    /// Every known label set at 0 (see [`LOGIN_PROTOCOLS`] and the lists after it).
+    /// Every known label set at 0 (see [`LOGINS`] and the lists around it).
     fn preinit(&self) {
-        for protocol in LOGIN_PROTOCOLS {
-            for result in LOGIN_RESULTS {
-                // A valid API token isn't counted (it would mirror the request rate).
-                if protocol == "http_token" && result == "success" {
-                    continue;
-                }
-                for transport in LOGIN_TRANSPORTS {
+        for (protocol, transports, results) in LOGINS {
+            for transport in transports {
+                for result in results {
                     let _ = self.logins.get_or_create(&Login {
                         protocol: protocol.into(),
-                        result: result.into(),
-                        transport: transport.into(),
+                        result: (*result).into(),
+                        transport: (*transport).into(),
                     });
                 }
             }
@@ -549,10 +552,17 @@ mod tests {
                 "{line} missing in:\n{text}"
             );
         }
-        // A valid API token is never counted, so that series isn't made up either.
-        assert!(!text.contains(r#"protocol="http_token",result="success""#));
-        // 4 × 5 × 4 login series, less the 4 token successes.
-        assert_eq!(text.matches("talaan_logins_total{").count(), 76);
+        // Only label sets the server can report: no valid-token logins, no LDAP over "tls",
+        // no StartTLS or LDAPS outside the LDAP listener.
+        for absent in [
+            r#"protocol="http_token",result="success""#,
+            r#"protocol="ldap",result="success",transport="tls""#,
+            r#"protocol="http",result="success",transport="ldaps""#,
+        ] {
+            assert!(!text.contains(absent), "{absent} made up in:\n{text}");
+        }
+        // ldap 5 × 3, http 5 × 2, password_change 5 × 2, http_token 1 × 2.
+        assert_eq!(text.matches("talaan_logins_total{").count(), 37);
     }
 
     #[test]
