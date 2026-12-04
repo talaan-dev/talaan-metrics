@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Counters exist from the start, at 0**, for every label set the server is known to use: `talaan_logins_total`
+  (each protocol, result and transport), `talaan_throttled_total`, `talaan_webhook_deliveries_total`,
+  `talaan_forwarded_writes_total`, `talaan_password_upgrades_total`, `talaan_password_checks_skipped_total`,
+  `talaan_directory_events_total`, and `talaan_ldap_operations_total` (each operation's result when it works) with its
+  duration histogram. Up to 0.4.4 a series appeared only with its first event, so an alert built on `rate()` or
+  `increase()` (failed logins, lockouts, skipped password checks, webhook failures, forwarded writes) didn't see
+  that first event after a restart, and dashboard panels stayed empty until then. LDAP error results are
+  open-ended, so each still appears on its first occurrence.
+
 ## [0.4.4] - 2026-12-04
 
 ### Added

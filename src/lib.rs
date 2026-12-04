@@ -216,7 +216,9 @@ impl Metrics {
             "Failed polls of the primary",
             m.replication_errors.clone(),
         );
-        Self { registry, ..m }
+        let m = Self { registry, ..m };
+        m.preinit();
+        m
     }
 
     pub fn encode(&self) -> String {
@@ -225,6 +227,98 @@ impl Metrics {
         prometheus_client::encoding::text::encode(&mut out, &self.registry)
             .expect("writing to a String");
         out
+    }
+}
+
+/// The label values each counter family is known to take (talaan-core, talaan-ldap and
+/// talaan-webhook pass them as strings). Created at 0 on start, so a series exists before its
+/// first event: `rate()` and `increase()` then see that event instead of the series appearing
+/// with it. A value added upstream and missed here only appears on its first event, as before.
+const LOGIN_RESULTS: [&str; 5] = ["success", "invalid_credentials", "locked", "busy", "error"];
+/// Each login protocol with the transports and results it is counted with: only the LDAP
+/// listener tells plain, StartTLS and LDAPS apart; every other path reports `Transport::of`
+/// (plain or tls). A wrong API token is the only `http_token` login counted.
+const LOGINS: [(&str, &[&str], &[&str]); 4] = [
+    ("ldap", &["plain", "starttls", "ldaps"], &LOGIN_RESULTS),
+    ("http", &["plain", "tls"], &LOGIN_RESULTS),
+    ("password_change", &["plain", "tls"], &LOGIN_RESULTS),
+    ("http_token", &["plain", "tls"], &["invalid_credentials"]),
+];
+const THROTTLES: [(&str, &str); 5] = [
+    ("any", "rate"),
+    ("bind", "ip_locked"),
+    ("bind", "account_locked"),
+    ("bind", "hash_busy"),
+    ("ldap", "connections"),
+];
+const WEBHOOK_OUTCOMES: [&str; 3] = ["delivered", "failed", "dropped"];
+const FORWARDED_OUTCOMES: [&str; 4] = ["ok", "stale", "refused", "unavailable"];
+const UPGRADE_OUTCOMES: [&str; 4] = ["upgraded", "busy", "changed_meanwhile", "failed"];
+const SKIP_REASONS: [&str; 1] = ["over_budget"];
+const EVENT_KINDS: [&str; 4] = ["added", "modified", "deleted", "renamed"];
+/// LDAP operations and the result each has when it works. Error results are open-ended (any
+/// LDAP result code), so they still appear on their first occurrence.
+const LDAP_OPS: [(&str, &[&str]); 10] = [
+    ("bind", &["Success"]),
+    ("search", &["Success"]),
+    ("add", &["Success"]),
+    ("modify", &["Success"]),
+    ("delete", &["Success"]),
+    ("modrdn", &["Success"]),
+    ("compare", &["CompareTrue", "CompareFalse"]),
+    ("extended", &["Success"]),
+    ("unbind", &["none"]),
+    ("abandon", &["none"]),
+];
+
+impl Metrics {
+    /// Every known label set at 0 (see [`LOGINS`] and the lists around it).
+    fn preinit(&self) {
+        for (protocol, transports, results) in LOGINS {
+            for transport in transports {
+                for result in results {
+                    let _ = self.logins.get_or_create(&Login {
+                        protocol: protocol.into(),
+                        result: (*result).into(),
+                        transport: (*transport).into(),
+                    });
+                }
+            }
+        }
+        for (protocol, reason) in THROTTLES {
+            let _ = self.throttled.get_or_create(&Throttle {
+                protocol: protocol.into(),
+                reason: reason.into(),
+            });
+        }
+        for (family, values) in [
+            (&self.webhooks, &WEBHOOK_OUTCOMES[..]),
+            (&self.forwarded_writes, &FORWARDED_OUTCOMES[..]),
+            (&self.password_upgrades, &UPGRADE_OUTCOMES[..]),
+        ] {
+            for outcome in values {
+                let _ = family.get_or_create(&Outcome {
+                    outcome: (*outcome).into(),
+                });
+            }
+        }
+        for reason in SKIP_REASONS {
+            let _ = self.password_checks_skipped.get_or_create(&Reason {
+                reason: reason.into(),
+            });
+        }
+        for op in EVENT_KINDS {
+            let _ = self.events.get_or_create(&OpOnly { op: op.into() });
+        }
+        for (op, results) in LDAP_OPS {
+            let _ = self.ldap_seconds.get_or_create(&OpOnly { op: op.into() });
+            for result in results {
+                let _ = self.ldap_ops.get_or_create(&OpLabels {
+                    op: op.into(),
+                    result: (*result).into(),
+                });
+            }
+        }
     }
 }
 
@@ -430,6 +524,61 @@ mod tests {
             r#"talaan_password_upgrades_total{outcome="busy"} 1"#,
         ] {
             assert!(text.contains(line), "{line} missing in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_fresh_registry_exports_every_known_series_at_zero() {
+        let text = Metrics::default().encode();
+        // Each series an alert in deploy/monitoring queries, before any event (talaan 0.6.2).
+        for line in [
+            r#"talaan_logins_total{protocol="ldap",result="success",transport="plain"} 0"#,
+            r#"talaan_logins_total{protocol="ldap",result="invalid_credentials",transport="plain"} 0"#,
+            r#"talaan_logins_total{protocol="http",result="invalid_credentials",transport="tls"} 0"#,
+            r#"talaan_logins_total{protocol="http_token",result="invalid_credentials",transport="plain"} 0"#,
+            r#"talaan_throttled_total{protocol="bind",reason="account_locked"} 0"#,
+            r#"talaan_throttled_total{protocol="bind",reason="ip_locked"} 0"#,
+            r#"talaan_throttled_total{protocol="bind",reason="hash_busy"} 0"#,
+            r#"talaan_password_checks_skipped_total{reason="over_budget"} 0"#,
+            r#"talaan_webhook_deliveries_total{outcome="failed"} 0"#,
+            r#"talaan_webhook_deliveries_total{outcome="dropped"} 0"#,
+            r#"talaan_forwarded_writes_total{outcome="unavailable"} 0"#,
+            r#"talaan_ldap_operations_total{op="bind",result="Success"} 0"#,
+            r#"talaan_ldap_operation_duration_seconds_count{op="search"} 0"#,
+            r#"talaan_directory_events_total{op="added"} 0"#,
+        ] {
+            assert!(
+                text.contains(&format!("{line}\n")),
+                "{line} missing in:\n{text}"
+            );
+        }
+        // Only label sets the server can report: no valid-token logins, no LDAP over "tls",
+        // no StartTLS or LDAPS outside the LDAP listener.
+        for absent in [
+            r#"protocol="http_token",result="success""#,
+            r#"protocol="ldap",result="success",transport="tls""#,
+            r#"protocol="http",result="success",transport="ldaps""#,
+        ] {
+            assert!(!text.contains(absent), "{absent} made up in:\n{text}");
+        }
+        // ldap 5 × 3, http 5 × 2, password_change 5 × 2, http_token 1 × 2.
+        assert_eq!(text.matches("talaan_logins_total{").count(), 37);
+    }
+
+    #[test]
+    fn a_preinitialised_series_counts_each_event_once() {
+        let m = Metrics::default();
+        m.login_via("ldap", "plain", "success");
+        m.throttled("bind", "account_locked");
+        let text = m.encode();
+        for line in [
+            r#"talaan_logins_total{protocol="ldap",result="success",transport="plain"} 1"#,
+            r#"talaan_throttled_total{protocol="bind",reason="account_locked"} 1"#,
+        ] {
+            assert!(
+                text.contains(&format!("{line}\n")),
+                "{line} missing in:\n{text}"
+            );
         }
     }
 
