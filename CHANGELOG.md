@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Raft timing histograms, fed through `Metrics::raft_apply`, `raft_lock_wait`, `raft_lock_hold` and
+  `raft_snapshot_build`: `talaan_raft_apply_seconds{kind}`, `talaan_raft_lock_wait_seconds{op}`,
+  `talaan_raft_lock_hold_seconds{section}`, `talaan_raft_snapshot_build_seconds` and
+  `talaan_raft_snapshot_body_bytes`. Seconds use 1 ms to 60 s buckets; body sizes use 4 KiB to 1 GiB in powers of 4.
+  Every label value is created at 0 on start.
+
 ## [0.4.5] - 2026-12-04
 
 ### Fixed
