@@ -42,7 +42,23 @@ pub struct Outcome {
     pub outcome: String,
 }
 
-type Hist = Family<OpOnly, Histogram, fn() -> Histogram>;
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct Kind {
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct Section {
+    pub section: String,
+}
+
+type Hist<L = OpOnly> = Family<L, Histogram, fn() -> Histogram>;
+
+/// Bucket edges (seconds) for the Raft timing histograms: 1 ms to 60 s. Copied from talaan-raft's
+/// `LATENCY_BUCKETS_SECONDS`, which this crate does not depend on; keep the two equal.
+const RAFT_LATENCY_BUCKETS_SECONDS: [f64; 14] = [
+    0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
+];
 
 pub struct Metrics {
     registry: Registry,
@@ -73,6 +89,16 @@ pub struct Metrics {
     pub password_check_waits: Counter,
     pub password_check_timeouts: Counter,
     pub password_check_rejected: Counter,
+    /// Raft apply critical section (wait included), by kind (events, compact).
+    pub raft_apply_seconds: Hist<Kind>,
+    /// Raft state machine lock wait, by op (apply, compact, build_final, install).
+    pub raft_lock_wait_seconds: Hist,
+    /// Raft state machine lock held, by section (compact, build_final, install_step).
+    pub raft_lock_hold_seconds: Hist<Section>,
+    /// A whole snapshot build, lock waits included.
+    pub raft_snapshot_build_seconds: Histogram,
+    /// Size of each snapshot body built.
+    pub raft_snapshot_body_bytes: Histogram,
     /// One scrape at a time copies the gate's totals in (two at once would both add the gap).
     gate_read: std::sync::Mutex<()>,
 }
@@ -80,6 +106,17 @@ pub struct Metrics {
 fn buckets() -> Histogram {
     Histogram::new(prometheus_client::metrics::histogram::exponential_buckets(
         0.0005, 2.0, 14,
+    ))
+}
+
+fn raft_seconds() -> Histogram {
+    Histogram::new(RAFT_LATENCY_BUCKETS_SECONDS)
+}
+
+/// Snapshot bodies: 4 KiB up to 1 GiB, each edge 4 times the one before.
+fn raft_bytes() -> Histogram {
+    Histogram::new(prometheus_client::metrics::histogram::exponential_buckets(
+        4096.0, 4.0, 10,
     ))
 }
 
@@ -108,6 +145,11 @@ impl Metrics {
             password_check_waits: Counter::default(),
             password_check_timeouts: Counter::default(),
             password_check_rejected: Counter::default(),
+            raft_apply_seconds: Family::new_with_constructor(raft_seconds as fn() -> Histogram),
+            raft_lock_wait_seconds: Family::new_with_constructor(raft_seconds as fn() -> Histogram),
+            raft_lock_hold_seconds: Family::new_with_constructor(raft_seconds as fn() -> Histogram),
+            raft_snapshot_build_seconds: raft_seconds(),
+            raft_snapshot_body_bytes: raft_bytes(),
             gate_read: std::sync::Mutex::new(()),
             registry: Registry::default(),
         };
@@ -216,6 +258,31 @@ impl Metrics {
             "Failed polls of the primary",
             m.replication_errors.clone(),
         );
+        registry.register(
+            "raft_apply_seconds",
+            "Raft apply critical section, wait for the apply lock included, by kind (events, compact)",
+            m.raft_apply_seconds.clone(),
+        );
+        registry.register(
+            "raft_lock_wait_seconds",
+            "Wait for the Raft state machine lock, by op (apply, compact, build_final, install)",
+            m.raft_lock_wait_seconds.clone(),
+        );
+        registry.register(
+            "raft_lock_hold_seconds",
+            "Time the Raft state machine lock was held, by section (compact, build_final, install_step)",
+            m.raft_lock_hold_seconds.clone(),
+        );
+        registry.register(
+            "raft_snapshot_build_seconds",
+            "Raft snapshot build, lock waits included",
+            m.raft_snapshot_build_seconds.clone(),
+        );
+        registry.register(
+            "raft_snapshot_body_bytes",
+            "Size of each Raft snapshot body built",
+            m.raft_snapshot_body_bytes.clone(),
+        );
         let m = Self { registry, ..m };
         m.preinit();
         m
@@ -258,6 +325,9 @@ const SKIP_REASONS: [&str; 1] = ["over_budget"];
 const EVENT_KINDS: [&str; 4] = ["added", "modified", "deleted", "renamed"];
 /// LDAP operations and the result each has when it works. Error results are open-ended (any
 /// LDAP result code), so they still appear on their first occurrence.
+const RAFT_APPLY_KINDS: [&str; 2] = ["events", "compact"];
+const RAFT_LOCK_OPS: [&str; 4] = ["apply", "compact", "build_final", "install"];
+const RAFT_LOCK_SECTIONS: [&str; 3] = ["compact", "build_final", "install_step"];
 const LDAP_OPS: [(&str, &[&str]); 10] = [
     ("bind", &["Success"]),
     ("search", &["Success"]),
@@ -309,6 +379,21 @@ impl Metrics {
         }
         for op in EVENT_KINDS {
             let _ = self.events.get_or_create(&OpOnly { op: op.into() });
+        }
+        for kind in RAFT_APPLY_KINDS {
+            let _ = self
+                .raft_apply_seconds
+                .get_or_create(&Kind { kind: kind.into() });
+        }
+        for op in RAFT_LOCK_OPS {
+            let _ = self
+                .raft_lock_wait_seconds
+                .get_or_create(&OpOnly { op: op.into() });
+        }
+        for section in RAFT_LOCK_SECTIONS {
+            let _ = self.raft_lock_hold_seconds.get_or_create(&Section {
+                section: section.into(),
+            });
         }
         for (op, results) in LDAP_OPS {
             let _ = self.ldap_seconds.get_or_create(&OpOnly { op: op.into() });
@@ -453,9 +538,115 @@ impl Observer for Metrics {
     }
 }
 
+/// Raft timings, fed by talaan-raft's observer. Labels are the fixed values the preinit lists name.
+impl Metrics {
+    /// One apply's critical section. `kind`: `events` or `compact`.
+    pub fn raft_apply(&self, kind: &str, seconds: f64) {
+        self.raft_apply_seconds
+            .get_or_create(&Kind { kind: kind.into() })
+            .observe(seconds);
+    }
+
+    /// Wait for the state machine lock. `op`: `apply`, `compact`, `build_final` or `install`.
+    pub fn raft_lock_wait(&self, op: &str, seconds: f64) {
+        self.raft_lock_wait_seconds
+            .get_or_create(&OpOnly { op: op.into() })
+            .observe(seconds);
+    }
+
+    /// Time the state machine lock was held. `section`: `compact`, `build_final` or `install_step`.
+    pub fn raft_lock_hold(&self, section: &str, seconds: f64) {
+        self.raft_lock_hold_seconds
+            .get_or_create(&Section {
+                section: section.into(),
+            })
+            .observe(seconds);
+    }
+
+    /// A whole snapshot build, and the size of the body it made.
+    pub fn raft_snapshot_build(&self, seconds: f64, body_bytes: usize) {
+        self.raft_snapshot_build_seconds.observe(seconds);
+        self.raft_snapshot_body_bytes.observe(body_bytes as f64);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raft_histograms_exist_at_zero_with_every_label_value() {
+        let text = Metrics::default().encode();
+        for line in [
+            r#"talaan_raft_apply_seconds_count{kind="events"} 0"#,
+            r#"talaan_raft_apply_seconds_count{kind="compact"} 0"#,
+            r#"talaan_raft_lock_wait_seconds_count{op="apply"} 0"#,
+            r#"talaan_raft_lock_wait_seconds_count{op="compact"} 0"#,
+            r#"talaan_raft_lock_wait_seconds_count{op="build_final"} 0"#,
+            r#"talaan_raft_lock_wait_seconds_count{op="install"} 0"#,
+            r#"talaan_raft_lock_hold_seconds_count{section="compact"} 0"#,
+            r#"talaan_raft_lock_hold_seconds_count{section="build_final"} 0"#,
+            r#"talaan_raft_lock_hold_seconds_count{section="install_step"} 0"#,
+            "talaan_raft_snapshot_build_seconds_count 0",
+            "talaan_raft_snapshot_body_bytes_count 0",
+        ] {
+            assert!(
+                text.contains(&format!("{line}\n")),
+                "{line} missing in:\n{text}"
+            );
+        }
+        for family in [
+            "talaan_raft_apply_seconds",
+            "talaan_raft_lock_wait_seconds",
+            "talaan_raft_lock_hold_seconds",
+            "talaan_raft_snapshot_build_seconds",
+            "talaan_raft_snapshot_body_bytes",
+        ] {
+            assert!(
+                text.contains(&format!("# TYPE {family} histogram")),
+                "{family} missing"
+            );
+        }
+        // The seconds edges used by the gate thresholds (1, 5 and 10 s), and the byte edges.
+        for edge in [
+            r#"le="1.0""#,
+            r#"le="5.0""#,
+            r#"le="10.0""#,
+            r#"le="4096.0""#,
+            r#"le="1073741824.0""#,
+        ] {
+            assert!(text.contains(edge), "{edge} missing in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn raft_observations_are_counted_in_their_buckets() {
+        let m = Metrics::default();
+        m.raft_apply("compact", 2.0);
+        m.raft_lock_wait("install", 0.3);
+        m.raft_lock_hold("install_step", 0.3);
+        m.raft_snapshot_build(7.0, 5000);
+        let text = m.encode();
+        for line in [
+            r#"talaan_raft_apply_seconds_bucket{le="1.0",kind="compact"} 0"#,
+            r#"talaan_raft_apply_seconds_bucket{le="2.5",kind="compact"} 1"#,
+            r#"talaan_raft_apply_seconds_count{kind="compact"} 1"#,
+            r#"talaan_raft_lock_wait_seconds_bucket{le="0.5",op="install"} 1"#,
+            r#"talaan_raft_lock_hold_seconds_count{section="install_step"} 1"#,
+            r#"talaan_raft_snapshot_build_seconds_bucket{le="5.0"} 0"#,
+            r#"talaan_raft_snapshot_build_seconds_bucket{le="10.0"} 1"#,
+            r#"talaan_raft_snapshot_body_bytes_bucket{le="4096.0"} 0"#,
+            r#"talaan_raft_snapshot_body_bytes_bucket{le="16384.0"} 1"#,
+            "talaan_raft_snapshot_body_bytes_count 1",
+        ] {
+            assert!(
+                text.contains(&format!("{line}\n")),
+                "{line} missing in:\n{text}"
+            );
+        }
+        // Other label values stay at zero.
+        assert!(text.contains(r#"talaan_raft_apply_seconds_count{kind="events"} 0"#));
+    }
 
     #[test]
     fn logins_are_exported_by_protocol_result_and_transport() {
