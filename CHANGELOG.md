@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-14
+
 ### Added
 - Raft timing histograms, fed through `Metrics::raft_apply`, `raft_lock_wait`, `raft_lock_hold` and
   `raft_snapshot_build`: `talaan_raft_apply_seconds{kind}`, `talaan_raft_lock_wait_seconds{op}`,
